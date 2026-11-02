@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Route, Routes } from "react-router-dom";
 import Login from "./pages/Login";
 import Faturamento from "./pages/Faturamento";
 import Operacoes from "./pages/Operacoes";
+import Investimentos from "./pages/Investimentos";
 
 function App() {
 
@@ -16,6 +17,7 @@ function App() {
           <Route path="/login" element={<Login/>} />
           <Route path="/faturamento" element={<Faturamento/>} />
           <Route path="/operacoes" element={<Operacoes/>} />
+          <Route path="/investimentos" element={<Investimentos/>} />
         </Routes>
       </Router>
     </div>
