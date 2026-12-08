@@ -23,6 +23,7 @@ import {
   HiOutlineCreditCard,
   HiOutlineEye,
   HiOutlineInboxStack,
+  HiOutlinePencil,
   HiOutlinePlus,
   HiOutlineTag,
   HiOutlineTrash,
@@ -83,6 +84,13 @@ export default function Faturamento() {
   const [selectCard, setSelectCard] = useState<string | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // Edição de parcela: abre com os valores atuais e só grava depois da confirmação
+  const [editInstallment, setEditInstallment] = useState<{
+    debit: Debit;
+    current: string;
+    total: string;
+    confirming: boolean;
+  } | null>(null);
   const [sort, setSort] = useState<string | null>("created_at-D");
   const [filter, setFilter]=useState<string | null>(null);
   const [cards, setCards] = useState<Cards[]>([]);
@@ -336,6 +344,29 @@ export default function Faturamento() {
       setAnticipateCount(1);
       await fetchDebits();
     }
+  };
+
+  const handleSaveInstallment = async () => {
+    if (!editInstallment) return;
+    const { debit } = editInstallment;
+    const current = parseInt(editInstallment.current, 10);
+    const installments = parseInt(editInstallment.total, 10);
+
+    const { error } = await supabase
+      .from("debits")
+      .update({ current, installments })
+      .eq("id", debit.id);
+
+    if (error) {
+      console.error("Erro ao alterar parcela:", error);
+      alert("Erro ao alterar parcela");
+      return;
+    }
+    setDebits((prev) =>
+      prev.map((d) => (d.id === debit.id ? { ...d, current, installments } : d))
+    );
+    setEditInstallment(null);
+    await fetchDebits();
   };
 
   const handleFutureDebits = async () => {
@@ -730,6 +761,43 @@ export default function Faturamento() {
       </button>
     );
 
+  // Badge da parcela é clicável e abre a edição (com confirmação)
+  const renderInstallment = (debit: Debit) => (
+    <button
+      type="button"
+      title="Editar parcela"
+      onClick={() =>
+        setEditInstallment({
+          debit,
+          current: String(debit.current),
+          total: String(debit.installments),
+          confirming: false,
+        })
+      }
+      className="group badge bg-slate-100 tabular-nums text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
+    >
+      {debit.current}/{debit.installments}
+      <HiOutlinePencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-100" />
+    </button>
+  );
+
+  const installmentEdit = (() => {
+    if (!editInstallment) return null;
+    const current = parseInt(editInstallment.current, 10);
+    const total = parseInt(editInstallment.total, 10);
+    const error =
+      Number.isNaN(current) || Number.isNaN(total)
+        ? "Preencha a parcela atual e o total."
+        : current < 1 || total < 1
+        ? "Os valores precisam ser maiores que zero."
+        : current > total
+        ? "A parcela atual não pode passar do total."
+        : null;
+    const unchanged =
+      current === editInstallment.debit.current && total === editInstallment.debit.installments;
+    return { current, total, error, unchanged };
+  })();
+
   const paidPercent = total > 0 ? Math.round((totalPagos / total) * 100) : 0;
 
   return (
@@ -990,9 +1058,7 @@ export default function Faturamento() {
                           </td>
                           <td className="td">
                             {debit.installments ? (
-                              <span className="badge bg-slate-100 tabular-nums text-slate-700">
-                                {debit.current}/{debit.installments}
-                              </span>
+                              renderInstallment(debit)
                             ) : debit.recurring ? (
                               <span className="badge bg-indigo-50 text-indigo-700">
                                 <HiOutlineArrowPath className="h-3 w-3" />
@@ -1081,6 +1147,93 @@ export default function Faturamento() {
                     Excluir
                   </button>
                 </div>
+              </div>
+            </Background>
+          )}
+
+          {editInstallment && installmentEdit && (
+            <Background>
+              <div className="modal max-w-sm">
+                <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
+                  <HiOutlinePencil className="h-5 w-5" />
+                </div>
+                {editInstallment.confirming ? (
+                  <>
+                    <h2 className="text-lg font-semibold text-slate-900">Confirmar alteração?</h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      <span className="font-medium uppercase text-slate-700">{editInstallment.debit.description}</span>
+                    </p>
+                    <div className="mt-4 flex items-center justify-center gap-3 rounded-lg bg-slate-50 py-3 text-base tabular-nums">
+                      <span className="text-slate-500 line-through">
+                        {editInstallment.debit.current}/{editInstallment.debit.installments}
+                      </span>
+                      <HiChevronRight className="h-4 w-4 text-slate-400" />
+                      <span className="font-semibold text-indigo-700">
+                        {installmentEdit.current}/{installmentEdit.total}
+                      </span>
+                    </div>
+                    <p className="mt-3 text-xs text-slate-500">
+                      Os próximos meses continuam a partir da nova parcela.
+                    </p>
+                    <div className="mt-6 flex justify-end gap-2">
+                      <button
+                        onClick={() => setEditInstallment({ ...editInstallment, confirming: false })}
+                        className="btn btn-secondary"
+                      >
+                        Voltar
+                      </button>
+                      <button onClick={handleSaveInstallment} className="btn btn-primary">
+                        Confirmar alteração
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="text-lg font-semibold text-slate-900">Editar parcela</h2>
+                    <p className="mt-1 text-sm text-slate-500">
+                      <span className="font-medium uppercase text-slate-700">{editInstallment.debit.description}</span>
+                      {" · "}atual {editInstallment.debit.current}/{editInstallment.debit.installments}
+                    </p>
+                    <div className="mt-4 grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="label">Parcela atual</label>
+                        <input
+                          type="number"
+                          min={1}
+                          autoFocus
+                          className="input"
+                          value={editInstallment.current}
+                          onChange={(e) => setEditInstallment({ ...editInstallment, current: e.target.value })}
+                        />
+                      </div>
+                      <div>
+                        <label className="label">Total de parcelas</label>
+                        <input
+                          type="number"
+                          min={1}
+                          className="input"
+                          value={editInstallment.total}
+                          onChange={(e) => setEditInstallment({ ...editInstallment, total: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    {installmentEdit.error && (
+                      <p className="mt-2 text-xs text-rose-600">{installmentEdit.error}</p>
+                    )}
+                    <div className="mt-6 flex justify-end gap-2">
+                      <button onClick={() => setEditInstallment(null)} className="btn btn-secondary">
+                        Cancelar
+                      </button>
+                      <button
+                        disabled={!!installmentEdit.error || installmentEdit.unchanged}
+                        onClick={() => setEditInstallment({ ...editInstallment, confirming: true })}
+                        className="btn btn-primary"
+                      >
+                        Continuar
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </Background>
           )}
@@ -1280,9 +1433,7 @@ export default function Faturamento() {
                                   {isGrouped ? (
                                     <span className="text-slate-300">—</span>
                                   ) : debit.installments ? (
-                                    <span className="badge bg-slate-100 tabular-nums text-slate-700">
-                                      {debit.current}/{debit.installments}
-                                    </span>
+                                    renderInstallment(debit)
                                   ) : (
                                     <span className="text-slate-500">Avulso</span>
                                   )}
