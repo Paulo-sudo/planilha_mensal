@@ -6,6 +6,8 @@ import DebitForm from "../components/forms/debit_form";
 import Background from "../components/background";
 import Header from "../components/header";
 import Spinner from "../components/spinner";
+import BusyOverlay from "../components/busy_overlay";
+import { useBusy } from "../utils/useBusy";
 import EntityTag from "../components/entity_tag";
 import { findGroup, GROUPS } from "../utils/appearance";
 import { brl, monthLabel } from "../utils/format";
@@ -80,6 +82,9 @@ export default function Faturamento() {
   const [selectCard, setSelectCard] = useState<string | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // Desmarcar pago pede confirmação; marcar é direto
+  const [confirmUnpay, setConfirmUnpay] = useState<{ items: Debit[]; label: string } | null>(null);
+  const { busy, guard } = useBusy();
   // Edição do débito (valor, vencimento e parcela): abre com os valores atuais
   // e só grava depois da confirmação
   const [editDebit, setEditDebit] = useState<{
@@ -178,7 +183,7 @@ export default function Faturamento() {
 
   const navigate = useNavigate();
 
-  const deletedGroupName = async (debitId: string) => {
+  const deletedGroupNameAction = async (debitId: string) => {
     const { error } = await supabase
       .from("debits")
       .update({ group: null }) // atualiza o campo "group"
@@ -192,7 +197,7 @@ export default function Faturamento() {
     }
   };
 
-  const setSelectedGroupName = async (name: string) => {
+  const setSelectedGroupNameAction = async (name: string) => {
     const debitId = selectGroup;
     setSelectGroup(null);
     console.log(name);
@@ -210,7 +215,7 @@ export default function Faturamento() {
     }
   };
 
-  const deletedCardName = async (debitId: string) => {
+  const deletedCardNameAction = async (debitId: string) => {
     const { error } = await supabase
       .from("debits")
       .update({ credit_card: null }) // atualiza o campo "group"
@@ -224,7 +229,7 @@ export default function Faturamento() {
     }
   };
 
-  const setSelectedCardName = async (name: string) => {
+  const setSelectedCardNameAction = async (name: string) => {
     const debitId = selectCard;
     setSelectCard(null);
     console.log(name);
@@ -289,7 +294,7 @@ export default function Faturamento() {
     setLoading(false)
   }, [sort]);
 
-  const handleTogglePaid = async (debitId: string, paid: boolean) => {
+  const handleTogglePaidAction = async (debitId: string, paid: boolean) => {
     const { error } = await supabase
       .from("debits")
       .update({ paid })
@@ -306,7 +311,7 @@ export default function Faturamento() {
   };
 
   // Paga (ou desmarca) todas as compras da fatura numa única atualização
-  const handlePayCard = async (items: Debit[], paid: boolean) => {
+  const handlePayCardAction = async (items: Debit[], paid: boolean) => {
     const ids = items.map((d) => d.id);
     const { error } = await supabase.from("debits").update({ paid }).in("id", ids);
 
@@ -318,7 +323,7 @@ export default function Faturamento() {
     }
   };
 
-  const handleAnticipateInstallments = async (debit: any) => {
+  const handleAnticipateInstallmentsAction = async (debit: any) => {
     if (!debit || !anticipateCount) return;
 
     const entries = Array.from({ length: anticipateCount }, (_, index) => ({
@@ -341,7 +346,7 @@ export default function Faturamento() {
     }
   };
 
-  const handleSaveDebit = async () => {
+  const handleSaveDebitAction = async () => {
     if (!editDebit || !debitEdit || debitEdit.error) return;
     const { debit } = editDebit;
     const changes: Partial<Debit> = {
@@ -362,7 +367,7 @@ export default function Faturamento() {
     await fetchDebits();
   };
 
-  const handleFutureDebits = async () => {
+  const handleFutureDebitsAction = async () => {
     const { data: futureDebitsFromSupabase, error } = await supabase
       .from('future_debits')
       .select('*')
@@ -460,7 +465,7 @@ export default function Faturamento() {
     
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDeleteAction = async (id: string) => {
     const { error } = await supabase.from("debits").delete().eq("id", id);
     if (!error) {
       setDebits((prev) => prev.filter((d) => d.id !== id));
@@ -469,6 +474,18 @@ export default function Faturamento() {
       alert("Erro ao excluir dívida");
     }
   };
+
+  // Ações que gravam passam pelo guard: tela travada + indicador, sem clique duplo
+  const deletedGroupName = guard(deletedGroupNameAction);
+  const setSelectedGroupName = guard(setSelectedGroupNameAction);
+  const deletedCardName = guard(deletedCardNameAction);
+  const setSelectedCardName = guard(setSelectedCardNameAction);
+  const handleTogglePaid = guard(handleTogglePaidAction);
+  const handlePayCard = guard(handlePayCardAction);
+  const handleAnticipateInstallments = guard(handleAnticipateInstallmentsAction);
+  const handleSaveDebit = guard(handleSaveDebitAction);
+  const handleDelete = guard(handleDeleteAction);
+  const handleFutureDebits = guard(handleFutureDebitsAction);
 
   useEffect(() => {
     const init = async () => {
@@ -1078,7 +1095,10 @@ export default function Faturamento() {
                     Fechar
                   </button>
                   {openBillPaid ? (
-                    <button onClick={() => handlePayCard(openBill.items, false)} className="btn btn-secondary">
+                    <button
+                      onClick={() => setConfirmUnpay({ items: openBill.items, label: `Fatura ${openBill.card}` })}
+                      className="btn btn-secondary"
+                    >
                       Desmarcar pagamento
                     </button>
                   ) : (
@@ -1113,8 +1133,8 @@ export default function Faturamento() {
                     Cancelar
                   </button>
                   <button
-                    onClick={() => {
-                      handleDelete(confirmDelete);
+                    onClick={async () => {
+                      await handleDelete(confirmDelete);
                       setConfirmDelete(null);
                     }}
                     className="btn btn-danger"
@@ -1125,6 +1145,37 @@ export default function Faturamento() {
               </div>
             </Background>
           )}
+
+          {confirmUnpay && (
+            <Background>
+              <div className="modal max-w-sm">
+                <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                  <HiOutlineClock className="h-5 w-5" />
+                </div>
+                <h2 className="text-lg font-semibold text-slate-900">Desmarcar pagamento?</h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  <span className="font-medium uppercase text-slate-700">{confirmUnpay.label}</span>
+                  {confirmUnpay.items.length > 1 && ` · ${confirmUnpay.items.length} compras`} volta a ficar em aberto.
+                </p>
+                <div className="mt-6 flex justify-end gap-2">
+                  <button onClick={() => setConfirmUnpay(null)} className="btn btn-secondary">
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await handlePayCard(confirmUnpay.items, false);
+                      setConfirmUnpay(null);
+                    }}
+                    className="btn btn-primary"
+                  >
+                    Desmarcar
+                  </button>
+                </div>
+              </div>
+            </Background>
+          )}
+
+          <BusyOverlay busy={busy} />
 
           {editDebit && debitEdit && (
             <Background>
@@ -1288,7 +1339,11 @@ export default function Faturamento() {
                               type="checkbox"
                               title={status?.label ?? (allPaid ? "Desmarcar pagamento da fatura" : "Pagar fatura inteira")}
                               checked={allPaid}
-                              onChange={() => handlePayCard(bill.items, !allPaid)}
+                              onChange={() =>
+                                allPaid
+                                  ? setConfirmUnpay({ items: bill.items, label: `Fatura ${bill.card}` })
+                                  : handlePayCard(bill.items, true)
+                              }
                               className="h-4 w-4 shrink-0 cursor-pointer accent-emerald-600"
                             />
 
@@ -1372,7 +1427,11 @@ export default function Faturamento() {
                                       type="checkbox"
                                       title={status?.label}
                                       checked={!!debit.paid}
-                                      onChange={() => handleTogglePaid(debit.id, !debit.paid)}
+                                      onChange={() =>
+                                        debit.paid
+                                          ? setConfirmUnpay({ items: [debit], label: debit.description })
+                                          : handleTogglePaid(debit.id, true)
+                                      }
                                       className="h-4 w-4 cursor-pointer accent-emerald-600"
                                     />
                                   )}
