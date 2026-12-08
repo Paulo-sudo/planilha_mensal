@@ -68,12 +68,10 @@ export default function Faturamento() {
   const [loading, setLoading] = useState(true);
   const [debits, setDebits] = useState<Debit[]>([]);
   const [idMonth, setIdMonth] = useState<string | null>(null);
-  const [anticipatingId, setAnticipatingId] = useState<string | null>(null);
   const [total, setTotal] = useState<number>(0);
   const [totalPagos, setTotalPagos] = useState<number>(0);
   const [totalNaoPagos, setTotalNaoPagos] = useState<number>(0);
 
-  const [anticipateCount, setAnticipateCount] = useState<number>(1);
   const [futureDebits, setFutureDebits] = useState<Debit[]>([]);
 
   const [futureValue, setFutureValue] = useState<number>(0);
@@ -323,29 +321,6 @@ export default function Faturamento() {
     }
   };
 
-  const handleAnticipateInstallmentsAction = async (debit: any) => {
-    if (!debit || !anticipateCount) return;
-
-    const entries = Array.from({ length: anticipateCount }, (_, index) => ({
-      ...debit,
-      current: debit.current + index + 1,
-      created_at: new Date().toISOString(),
-    }));
-
-    const sanitized = entries.map(({ id, ...rest }) => rest);
-
-    const { error } = await supabase.from("debits").insert(sanitized);
-    if (error) {
-      console.error("Erro ao antecipar parcelas:", error);
-    } else {
-      // Atualiza a lista localmente se quiser
-      setDebits((prev) => [...prev, ...sanitized]);
-      setAnticipatingId(null);
-      setAnticipateCount(1);
-      await fetchDebits();
-    }
-  };
-
   const handleSaveDebitAction = async () => {
     if (!editDebit || !debitEdit || debitEdit.error) return;
     const { debit } = editDebit;
@@ -482,7 +457,6 @@ export default function Faturamento() {
   const setSelectedCardName = guard(setSelectedCardNameAction);
   const handleTogglePaid = guard(handleTogglePaidAction);
   const handlePayCard = guard(handlePayCardAction);
-  const handleAnticipateInstallments = guard(handleAnticipateInstallmentsAction);
   const handleSaveDebit = guard(handleSaveDebitAction);
   const handleDelete = guard(handleDeleteAction);
   const handleFutureDebits = guard(handleFutureDebitsAction);
@@ -661,34 +635,6 @@ export default function Faturamento() {
 
   const renderActions = (debit: Debit) => (
     <>
-      {debit.installments ? (
-        anticipatingId === debit.id ? (
-          <>
-            <select
-              value={anticipateCount}
-              onChange={(e) => setAnticipateCount(Number(e.target.value))}
-              className="input w-auto py-1"
-            >
-              {Array.from({ length: debit.installments - debit.current }, (_, i) => i + 1).map((num) => (
-                <option key={num} value={num}>
-                  {num}x
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-primary btn-sm" onClick={() => handleAnticipateInstallments(debit)}>
-              Confirmar
-            </button>
-            <button className="btn btn-ghost btn-sm" onClick={() => setAnticipatingId(null)}>
-              Cancelar
-            </button>
-          </>
-        ) : (
-          <button className="btn btn-secondary btn-sm" onClick={() => setAnticipatingId(debit.id)}>
-            Antecipar
-          </button>
-        )
-      ) : null}
-
       <button
         type="button"
         title="Editar valor, vencimento e parcela"
