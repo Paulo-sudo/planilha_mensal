@@ -4,6 +4,7 @@ import ThemeToggle from "./theme_toggle";
 
 const links = [
   { to: "/faturamento", label: "Faturamento" },
+  { to: "/historico", label: "Histórico" },
   { to: "/investimentos", label: "Investimentos" },
   { to: "/operacoes", label: "Cadastros" },
 ];

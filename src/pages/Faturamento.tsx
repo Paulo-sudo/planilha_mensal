@@ -66,10 +66,6 @@ export default function Faturamento() {
   const [loading, setLoading] = useState(true);
   const [debits, setDebits] = useState<Debit[]>([]);
   const [idMonth, setIdMonth] = useState<string | null>(null);
-  const [editingValues, setEditingValues] = useState<Record<string, string>>(
-    {}
-  );
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [anticipatingId, setAnticipatingId] = useState<string | null>(null);
   const [total, setTotal] = useState<number>(0);
   const [totalPagos, setTotalPagos] = useState<number>(0);
@@ -84,9 +80,12 @@ export default function Faturamento() {
   const [selectCard, setSelectCard] = useState<string | null>(null);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  // Edição de parcela: abre com os valores atuais e só grava depois da confirmação
-  const [editInstallment, setEditInstallment] = useState<{
+  // Edição do débito (valor, vencimento e parcela): abre com os valores atuais
+  // e só grava depois da confirmação
+  const [editDebit, setEditDebit] = useState<{
     debit: Debit;
+    value: string;
+    dueDay: string;
     current: string;
     total: string;
     confirming: boolean;
@@ -319,10 +318,6 @@ export default function Faturamento() {
     }
   };
 
-  const handleValueChange = async (id: string, value: string) => {
-    setEditingValues((prev) => ({ ...prev, [id]: value }));
-    await fetchDebits();
-  };
   const handleAnticipateInstallments = async (debit: any) => {
     if (!debit || !anticipateCount) return;
 
@@ -346,26 +341,24 @@ export default function Faturamento() {
     }
   };
 
-  const handleSaveInstallment = async () => {
-    if (!editInstallment) return;
-    const { debit } = editInstallment;
-    const current = parseInt(editInstallment.current, 10);
-    const installments = parseInt(editInstallment.total, 10);
+  const handleSaveDebit = async () => {
+    if (!editDebit || !debitEdit || debitEdit.error) return;
+    const { debit } = editDebit;
+    const changes: Partial<Debit> = {
+      value: debitEdit.value,
+      due_date: debitEdit.dueDay,
+      ...(debit.installments ? { current: debitEdit.current, installments: debitEdit.total } : {}),
+    };
 
-    const { error } = await supabase
-      .from("debits")
-      .update({ current, installments })
-      .eq("id", debit.id);
+    const { error } = await supabase.from("debits").update(changes).eq("id", debit.id);
 
     if (error) {
-      console.error("Erro ao alterar parcela:", error);
-      alert("Erro ao alterar parcela");
+      console.error("Erro ao alterar débito:", error);
+      alert("Erro ao alterar débito");
       return;
     }
-    setDebits((prev) =>
-      prev.map((d) => (d.id === debit.id ? { ...d, current, installments } : d))
-    );
-    setEditInstallment(null);
+    setDebits((prev) => prev.map((d) => (d.id === debit.id ? { ...d, ...changes } : d)));
+    setEditDebit(null);
     await fetchDebits();
   };
 
@@ -474,34 +467,6 @@ export default function Faturamento() {
       await fetchDebits();
     } else {
       alert("Erro ao excluir dívida");
-    }
-  };
-
-  const handleSaveValue = async (id: string) => {
-    const newValue = parseFloat(editingValues[id]);
-
-    if (isNaN(newValue)) return;
-
-    const { error } = await supabase
-      .from("debits")
-      .update({ value: newValue })
-      .eq("id", id);
-
-    if (!error) {
-      setDebits((prev) =>
-        prev.map((debit) =>
-          debit.id === id ? { ...debit, value: newValue } : debit
-        )
-      );
-      setEditingValues((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        return copy;
-      });
-      await fetchDebits();
-      setEditingId(null);
-    } else {
-      console.error("Erro ao atualizar valor:", error);
     }
   };
 
@@ -663,17 +628,19 @@ export default function Faturamento() {
       ? `${dueDate.length == 1 ? "0" + dueDate : dueDate}${new Date().toLocaleDateString("pt-br").substring(2, 10)}`
       : null;
 
-  const renderAmount = (debit: Debit, tone: string) =>
-    editingId === debit.id ? (
-      <input
-        type="number"
-        className="input w-32 py-1.5"
-        value={editingValues[debit.id] ?? debit.value}
-        onChange={(e) => handleValueChange(debit.id, e.target.value)}
-      />
-    ) : (
-      <span className={`font-semibold tabular-nums ${tone}`}>{brl(debit.value)}</span>
-    );
+  const renderAmount = (debit: Debit, tone: string) => (
+    <span className={`font-semibold tabular-nums ${tone}`}>{brl(debit.value)}</span>
+  );
+
+  const openEditDebit = (debit: Debit) =>
+    setEditDebit({
+      debit,
+      value: String(debit.value ?? ""),
+      dueDay: debit.due_date ?? "",
+      current: String(debit.current ?? ""),
+      total: String(debit.installments ?? ""),
+      confirming: false,
+    });
 
   const renderActions = (debit: Debit) => (
     <>
@@ -703,20 +670,16 @@ export default function Faturamento() {
             Antecipar
           </button>
         )
-      ) : editingId === debit.id ? (
-        <>
-          <button className="btn btn-primary btn-sm" onClick={() => handleSaveValue(debit.id)}>
-            Salvar
-          </button>
-          <button className="btn btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-            Cancelar
-          </button>
-        </>
-      ) : (
-        <button className="btn btn-secondary btn-sm" onClick={() => setEditingId(debit.id)}>
-          Alterar valor
-        </button>
-      )}
+      ) : null}
+
+      <button
+        type="button"
+        title="Editar valor, vencimento e parcela"
+        className="icon-btn hover:bg-indigo-50 hover:text-indigo-600"
+        onClick={() => openEditDebit(debit)}
+      >
+        <HiOutlinePencil className="h-4 w-4" />
+      </button>
 
       <button
         type="button"
@@ -765,15 +728,8 @@ export default function Faturamento() {
   const renderInstallment = (debit: Debit) => (
     <button
       type="button"
-      title="Editar parcela"
-      onClick={() =>
-        setEditInstallment({
-          debit,
-          current: String(debit.current),
-          total: String(debit.installments),
-          confirming: false,
-        })
-      }
+      title="Editar débito"
+      onClick={() => openEditDebit(debit)}
       className="group badge bg-slate-100 tabular-nums text-slate-700 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
     >
       {debit.current}/{debit.installments}
@@ -781,21 +737,40 @@ export default function Faturamento() {
     </button>
   );
 
-  const installmentEdit = (() => {
-    if (!editInstallment) return null;
-    const current = parseInt(editInstallment.current, 10);
-    const total = parseInt(editInstallment.total, 10);
-    const error =
-      Number.isNaN(current) || Number.isNaN(total)
-        ? "Preencha a parcela atual e o total."
-        : current < 1 || total < 1
-        ? "Os valores precisam ser maiores que zero."
-        : current > total
-        ? "A parcela atual não pode passar do total."
-        : null;
-    const unchanged =
-      current === editInstallment.debit.current && total === editInstallment.debit.installments;
-    return { current, total, error, unchanged };
+  const debitEdit = (() => {
+    if (!editDebit) return null;
+    const { debit } = editDebit;
+    const hasInstallments = !!debit.installments;
+    const value = parseFloat(editDebit.value.replace(",", "."));
+    const dueText = editDebit.dueDay.trim();
+    const dueNum = Number(dueText);
+    const dueDay = dueText ? String(dueNum) : null;
+    const current = parseInt(editDebit.current, 10);
+    const total = parseInt(editDebit.total, 10);
+    const error = Number.isNaN(value) || value < 0
+      ? "Informe um valor válido."
+      : dueText && (!Number.isInteger(dueNum) || dueNum < 1 || dueNum > 31)
+      ? "O vencimento é o dia do mês (1 a 31)."
+      : !hasInstallments
+      ? null
+      : Number.isNaN(current) || Number.isNaN(total)
+      ? "Preencha a parcela atual e o total."
+      : current < 1 || total < 1
+      ? "As parcelas precisam ser maiores que zero."
+      : current > total
+      ? "A parcela atual não pode passar do total."
+      : null;
+
+    // Lista do que mudou, para a tela de confirmação
+    const changes: { label: string; from: string; to: string }[] = [];
+    if (!error) {
+      if (value !== debit.value) changes.push({ label: "Valor", from: brl(debit.value), to: brl(value) });
+      if (dueDay !== (debit.due_date || null))
+        changes.push({ label: "Vencimento", from: debit.due_date ? `dia ${debit.due_date}` : "—", to: dueDay ? `dia ${dueDay}` : "—" });
+      if (hasInstallments && (current !== debit.current || total !== debit.installments))
+        changes.push({ label: "Parcela", from: `${debit.current}/${debit.installments}`, to: `${current}/${total}` });
+    }
+    return { hasInstallments, value, dueDay, current, total, error, changes };
   })();
 
   const paidPercent = total > 0 ? Math.round((totalPagos / total) * 100) : 0;
@@ -1151,82 +1126,111 @@ export default function Faturamento() {
             </Background>
           )}
 
-          {editInstallment && installmentEdit && (
+          {editDebit && debitEdit && (
             <Background>
-              <div className="modal max-w-sm">
+              <div className="modal max-w-md">
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
                   <HiOutlinePencil className="h-5 w-5" />
                 </div>
-                {editInstallment.confirming ? (
+                {editDebit.confirming ? (
                   <>
                     <h2 className="text-lg font-semibold text-slate-900">Confirmar alteração?</h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      <span className="font-medium uppercase text-slate-700">{editInstallment.debit.description}</span>
+                      <span className="font-medium uppercase text-slate-700">{editDebit.debit.description}</span>
                     </p>
-                    <div className="mt-4 flex items-center justify-center gap-3 rounded-lg bg-slate-50 py-3 text-base tabular-nums">
-                      <span className="text-slate-500 line-through">
-                        {editInstallment.debit.current}/{editInstallment.debit.installments}
-                      </span>
-                      <HiChevronRight className="h-4 w-4 text-slate-400" />
-                      <span className="font-semibold text-indigo-700">
-                        {installmentEdit.current}/{installmentEdit.total}
-                      </span>
+                    <div className="mt-4 divide-y divide-slate-100 rounded-lg bg-slate-50 text-sm tabular-nums">
+                      {debitEdit.changes.map((c) => (
+                        <div key={c.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                          <span className="text-slate-500">{c.label}</span>
+                          <span className="flex items-center gap-2">
+                            <span className="text-slate-400 line-through">{c.from}</span>
+                            <HiChevronRight className="h-4 w-4 text-slate-400" />
+                            <span className="font-semibold text-indigo-700">{c.to}</span>
+                          </span>
+                        </div>
+                      ))}
                     </div>
                     <p className="mt-3 text-xs text-slate-500">
-                      Os próximos meses continuam a partir da nova parcela.
+                      Os próximos meses seguem a partir desses dados.
                     </p>
                     <div className="mt-6 flex justify-end gap-2">
                       <button
-                        onClick={() => setEditInstallment({ ...editInstallment, confirming: false })}
+                        onClick={() => setEditDebit({ ...editDebit, confirming: false })}
                         className="btn btn-secondary"
                       >
                         Voltar
                       </button>
-                      <button onClick={handleSaveInstallment} className="btn btn-primary">
+                      <button onClick={handleSaveDebit} className="btn btn-primary">
                         Confirmar alteração
                       </button>
                     </div>
                   </>
                 ) : (
                   <>
-                    <h2 className="text-lg font-semibold text-slate-900">Editar parcela</h2>
+                    <h2 className="text-lg font-semibold text-slate-900">Editar débito</h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      <span className="font-medium uppercase text-slate-700">{editInstallment.debit.description}</span>
-                      {" · "}atual {editInstallment.debit.current}/{editInstallment.debit.installments}
+                      <span className="font-medium uppercase text-slate-700">{editDebit.debit.description}</span>
                     </p>
                     <div className="mt-4 grid grid-cols-2 gap-3">
                       <div>
-                        <label className="label">Parcela atual</label>
+                        <label className="label">Valor</label>
                         <input
                           type="number"
-                          min={1}
+                          step="0.01"
+                          min={0}
                           autoFocus
                           className="input"
-                          value={editInstallment.current}
-                          onChange={(e) => setEditInstallment({ ...editInstallment, current: e.target.value })}
+                          value={editDebit.value}
+                          onChange={(e) => setEditDebit({ ...editDebit, value: e.target.value })}
                         />
                       </div>
                       <div>
-                        <label className="label">Total de parcelas</label>
+                        <label className="label">Dia do vencimento</label>
                         <input
                           type="number"
                           min={1}
+                          max={31}
+                          placeholder="—"
                           className="input"
-                          value={editInstallment.total}
-                          onChange={(e) => setEditInstallment({ ...editInstallment, total: e.target.value })}
+                          value={editDebit.dueDay}
+                          onChange={(e) => setEditDebit({ ...editDebit, dueDay: e.target.value })}
                         />
                       </div>
+                      {debitEdit.hasInstallments && (
+                        <>
+                          <div>
+                            <label className="label">Parcela atual</label>
+                            <input
+                              type="number"
+                              min={1}
+                              className="input"
+                              value={editDebit.current}
+                              onChange={(e) => setEditDebit({ ...editDebit, current: e.target.value })}
+                            />
+                          </div>
+                          <div>
+                            <label className="label">Total de parcelas</label>
+                            <input
+                              type="number"
+                              min={1}
+                              className="input"
+                              value={editDebit.total}
+                              onChange={(e) => setEditDebit({ ...editDebit, total: e.target.value })}
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
-                    {installmentEdit.error && (
-                      <p className="mt-2 text-xs text-rose-600">{installmentEdit.error}</p>
+                    {debitEdit.error && (
+                      <p className="mt-2 text-xs text-rose-600">{debitEdit.error}</p>
                     )}
                     <div className="mt-6 flex justify-end gap-2">
-                      <button onClick={() => setEditInstallment(null)} className="btn btn-secondary">
+                      <button onClick={() => setEditDebit(null)} className="btn btn-secondary">
                         Cancelar
                       </button>
                       <button
-                        disabled={!!installmentEdit.error || installmentEdit.unchanged}
-                        onClick={() => setEditInstallment({ ...editInstallment, confirming: true })}
+                        disabled={!!debitEdit.error || debitEdit.changes.length === 0}
+                        onClick={() => setEditDebit({ ...editDebit, confirming: true })}
                         className="btn btn-primary"
                       >
                         Continuar
@@ -1407,7 +1411,7 @@ export default function Faturamento() {
                                       debit,
                                       isGrouped ? "text-indigo-700" : debit.paid ? "text-emerald-700" : "text-slate-900"
                                     )}
-                                    {!isGrouped && editingId !== debit.id && (
+                                    {!isGrouped && (
                                       <button
                                         type="button"
                                         title="Lançar no cartão"

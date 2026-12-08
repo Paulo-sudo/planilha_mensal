@@ -3,6 +3,7 @@ import Login from "./pages/Login";
 import Faturamento from "./pages/Faturamento";
 import Operacoes from "./pages/Operacoes";
 import Investimentos from "./pages/Investimentos";
+import Historico from "./pages/Historico";
 
 function App() {
 
@@ -18,6 +19,7 @@ function App() {
           <Route path="/faturamento" element={<Faturamento/>} />
           <Route path="/operacoes" element={<Operacoes/>} />
           <Route path="/investimentos" element={<Investimentos/>} />
+          <Route path="/historico" element={<Historico/>} />
         </Routes>
       </Router>
     </div>
